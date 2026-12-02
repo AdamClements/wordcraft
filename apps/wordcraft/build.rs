@@ -30,6 +30,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../assets/app-icon/wordcraft-nightly.ico");
     println!("cargo:rerun-if-env-changed=WORDCRAFT_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=WORDCRAFT_VERSION");
+    println!("cargo:rerun-if-env-changed=WORDCRAFT_EDITION");
     let built_version = if nightly {
         match std::env::var("WORDCRAFT_VERSION") {
             Ok(version) if build_channel::is_nightly_version(&version) => version,

@@ -12,13 +12,14 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-#[cfg(target_os = "linux")]
 mod appimage_env;
 #[cfg(test)]
 mod build_channel;
 mod build_flavor;
 mod control_server;
 mod default_apps;
+#[cfg(target_os = "linux")]
+mod edition;
 mod launch_profile;
 #[cfg(target_os = "macos")]
 mod native_menu;
@@ -461,6 +462,16 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
         report_launch_profile_error(&error);
         std::process::exit(2);
     }
+    // The classic edition keeps its settings apart from the standard app's, so the two install
+    // side by side without one changing the other's preferences. An explicit folder still wins.
+    if edition::classic()
+        && launch_profile::current().root().is_none()
+        && std::env::var_os("WORDCRAFT_PROFILE_DIR").is_none()
+        && let Some(standard) = wordcraft_control_key::settings_dir()
+        && let Err(error) = wordcraft_control_key::use_settings_dir(edition::classic_settings_dir(&standard))
+    {
+        log::warn!("classic edition settings folder: {error}");
+    }
     Some(launch_profile::passthrough_args(early.passthrough_args, had_separator))
 }
 
@@ -785,7 +796,7 @@ fn main() -> eframe::Result {
             // document too (#838).
             // `--classic`: the classic edition (menus and toolbars, semantic editing, manuscript
             // defaults), kept as the preferences until Tools › Ribbon Interface turns it off.
-            if classic {
+            if classic || edition::classic() {
                 app.use_classic_edition();
             }
             if !sample && (app.session.prefs.region.is_some() || app.session.prefs.manuscript) {
@@ -1195,7 +1206,7 @@ mod smoke {
         run.app.app.start_screen();
         run.settle();
         let before = run.app.app.session.doc.plain_text(wordcraft_doc::StoryRef::Body);
-        let layout = native_menu::layout(&str::to_owned);
+        let layout = native_menu::layout(&str::to_owned, None);
         let about = layout.bar.items().into_iter().find(|item| item.role == Some(ItemRole::About)).unwrap().command.clone();
         run.app.native_menu = Some(NativeMenu::new(Box::new(Selection(vec![Event::Click(about)]))));
         run.settle();

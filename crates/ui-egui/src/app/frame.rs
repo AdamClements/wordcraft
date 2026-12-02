@@ -93,7 +93,8 @@ impl WordApp {
             .title_bar(|_| None, chrome::title_bar::show)
             .top(Slot::new("screenBar").screen_bar(), |_| None, chrome::screen_bar::show)
             .top(
-                Slot::new("menuBar").size(SlotSize::Content).visible(classic),
+                // The Mac's menus are in the system menu bar (`WordApp::classic_menus`), not the window.
+                Slot::new("menuBar").size(SlotSize::Content).visible(classic && !cfg!(target_os = "macos")),
                 |_| None,
                 |ui, _cx, app: &mut WordApp| {
                     if !stale(app) {

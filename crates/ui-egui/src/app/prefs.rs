@@ -8,11 +8,19 @@ use crate::prefs::{Prefs, Shortcuts};
 impl WordApp {
     /// The classic edition: menus and toolbars instead of the ribbon, semantic editing, and new
     /// documents on the manuscript defaults. Saved with the preferences like any other choice.
+    /// The classic menus for the system menu bar, while the classic window shows; `None` with the
+    /// ribbon.
+    pub fn classic_menus(&self) -> Option<craft::menu::MenuBar> {
+        self.ui.classic.then(|| crate::classic::menu_model(self))
+    }
+
     pub fn use_classic_edition(&mut self) {
         self.ui.classic = true;
         self.session.prefs.manuscript = true;
         self.session.prefs.semantic_editing = true;
         self.session.semantic = true;
+        // The page alone, as a typeset manuscript is read: View › Ruler brings the rulers back.
+        self.session.view.ruler = false;
     }
 
     /// Preferences to save between runs: the UI state plus the current user name and editing

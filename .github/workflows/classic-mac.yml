@@ -41,7 +41,19 @@ jobs:
             echo "DIST=$RUNNER_TEMP/dist"
             echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts"
           } >>"$GITHUB_ENV"
+      # A separate app beside the standard WordCraft: its own name, bundle id and (in the app,
+      # from WORDCRAFT_EDITION) settings folder, starting in the classic window.
+      - name: Name the bundle WordCraft Classic
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i '' -e 's/WordCraft\.app/WordCraft Classic.app/g' -e 's/-volname "WordCraft"/-volname "WordCraft Classic"/' packaging/macos/package.sh
+          sed -i '' -e '/<key>CFBundle\(Display\)\{0,1\}Name<\/key>/{n;s/WordCraft/WordCraft Classic/;}' \
+            -e 's/<string>ai\.storyteller\.wordcraft<\/string>/<string>ai.storyteller.wordcraft.classic<\/string>/' packaging/macos/Info.plist.in
+          grep -A1 -E 'CFBundle(Display)?Name|CFBundleIdentifier' packaging/macos/Info.plist.in
       - name: Build the DMG (ad-hoc signed)
+        env:
+          WORDCRAFT_EDITION: classic
         run: bash packaging/macos/package.sh --arch aarch64
       - uses: actions/upload-artifact@v4
         with:

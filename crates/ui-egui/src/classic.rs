@@ -8,38 +8,19 @@
 //! Every row and button is bound to a registered command, so the automation interface can do
 //! everything this chrome does, and each takes its enabled, checked and shortcut state from it.
 
-use craft::menu::CommandRef;
+use craft::menu::{CommandRef, Item, Menu, MenuBar, MenuBarUi, MenuRole, Node};
+use craft::theme::ControlSize;
 use craft::ui::buttons::{IconButton, ToggleButton};
-use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _, Tracked};
 use craft::ui::display::Divider;
 use craft::ui::layout_components::Row;
-use craft::ui::menu::{Menu, MenuBar, MenuItem, MenuTitle};
 use craft::ui::pickers::Select;
 use egui::Ui;
 use serde_json::{Value, json};
 
 use crate::WordApp;
 
-/// A menu row bound to command `id`, labelled `label` (`&` marks the mnemonic).
-fn row(ui: &mut Ui, id: &str, label: &str) {
-    MenuItem::command(CommandRef::new(id)).label(tl!(label).to_string()).show(ui);
-}
-
-/// A menu row bound to command `id` with `params`.
-fn row_with(ui: &mut Ui, id: &str, params: Value, label: &str) {
-    MenuItem::command(CommandRef::with_params(id, params)).label(tl!(label).to_string()).show(ui);
-}
-
-/// A menu row with a check mark.
-fn check(ui: &mut Ui, id: &str, params: Value, label: &str, on: bool) {
-    MenuItem::command(CommandRef::with_params(id, params)).label(tl!(label).to_string()).check(on).show(ui);
-}
-
-fn sep(ui: &mut Ui) {
-    Divider::horizontal().show(ui);
-}
-
-/// What the menus show checked, read before they draw (their bodies can't borrow the app).
+/// What the menus show checked, read before they are built.
 struct Marks {
     semantic: bool,
     ruler: bool,
@@ -65,171 +46,236 @@ impl Marks {
     }
 }
 
-/// The menu bar: File, Edit, View, Insert, Format, Tools, Table, Window and Help.
-pub(crate) fn menu_bar(ui: &mut Ui, app: &mut WordApp) {
+/// A menu item running command `id`, labelled `label` (translated; mnemonics are assigned from it).
+fn item(id: &str, label: &str) -> Node {
+    Item::new(CommandRef::new(id), tl!(label).to_string()).english(label).into()
+}
+
+fn item_with(id: &str, params: Value, label: &str) -> Node {
+    Item::new(CommandRef::with_params(id, params), tl!(label).to_string()).english(label).into()
+}
+
+fn checked(id: &str, label: &str, on: bool) -> Node {
+    Item::new(CommandRef::new(id), tl!(label).to_string()).english(label).check(on).into()
+}
+
+fn submenu(label: &str, children: Vec<Node>) -> Node {
+    Node::submenu(tl!(label).to_string(), children).english(label)
+}
+
+fn menu(title: &str, role: MenuRole, children: Vec<Node>) -> Menu {
+    Menu::new(tl!(title).to_string(), children).english(title).role(role)
+}
+
+/// The classic menus (File, Edit, View, Insert, Format, Tools, Table, Window and Help) as a menu
+/// model: drawn in the window by [`menu_bar`], and given to the Mac's own menu bar by the desktop
+/// app, where the application menu holds About and Quit instead.
+pub fn menu_model(app: &WordApp) -> MenuBar {
+    use wordcraft_layout::ViewMode;
     let m = Marks::of(app);
-    let titles = vec![
-        MenuTitle::new(tl!("&File").to_string(), |ui| {
-            row(ui, "file.new", "&New");
-            row(ui, "file.open", "&Open…");
-            row(ui, "file.closeDocument", "&Close");
-            sep(ui);
-            row(ui, "file.save", "&Save");
-            row(ui, "file.saveAs", "Save &As…");
-            row(ui, "file.exportPdf", "&Export as PDF…");
-            sep(ui);
-            row(ui, "layout.pageSetup", "Page Set&up…");
-            row(ui, "file.print", "&Print…");
-            sep(ui);
-            row(ui, "file.properties", "Propert&ies");
-            sep(ui);
-            row(ui, "file.close", "E&xit");
-        }),
-        MenuTitle::new(tl!("&Edit").to_string(), |ui| {
-            row(ui, "edit.undo", "&Undo");
-            row(ui, "edit.redo", "&Redo");
-            sep(ui);
-            row(ui, "edit.cut", "Cu&t");
-            row(ui, "edit.copy", "&Copy");
-            row(ui, "edit.paste", "&Paste");
-            row(ui, "edit.pasteText", "Paste &Text Only");
-            sep(ui);
-            row(ui, "select.all", "Select A&ll");
-            sep(ui);
-            row(ui, "edit.find", "&Find…");
-            row(ui, "edit.replace", "R&eplace…");
-            row(ui, "edit.goto", "&Go To…");
-        }),
-        MenuTitle::new(tl!("&View").to_string(), |ui| {
-            use wordcraft_layout::ViewMode;
-            check(ui, "view.draft", json!({}), "&Normal", m.mode == ViewMode::Draft);
-            check(ui, "view.printLayout", json!({}), "&Page Layout", m.mode == ViewMode::Print);
-            check(ui, "view.outline", json!({}), "&Outline", m.mode == ViewMode::Outline);
-            sep(ui);
-            check(ui, "view.ruler", json!({}), "&Ruler", m.ruler);
-            check(ui, "view.navigationPane", json!({}), "Document &Map", m.nav);
-            check(ui, "view.stylesPane", json!({}), "&Styles Pane", m.styles_pane);
-            check(ui, "view.marks", json!({}), "Show &¶", m.marks);
-            sep(ui);
-            row(ui, "insert.editHeader", "&Header and Footer");
-            row(ui, "references.notes", "Foot&notes");
-            sep(ui);
-            row(ui, "view.fullScreenView", "F&ull Screen");
-            row(ui, "view.zoomIn", "Zoom &In");
-            row(ui, "view.zoomOut", "Zoom O&ut");
-            row(ui, "view.pageWidth", "Page &Width");
-        }),
-        MenuTitle::new(tl!("&Insert").to_string(), |ui| {
-            row(ui, "insert.pageBreak", "&Break");
-            row_with(ui, "insert.pageNumber", json!({"position": "bottom", "align": "center"}), "Page N&umbers");
-            row(ui, "insert.dateTime", "Date and &Time…");
-            row(ui, "insert.symbol", "&Symbol…");
-            sep(ui);
-            row(ui, "references.footnote", "Foot&note");
-            row(ui, "references.caption", "&Caption…");
-            row(ui, "insert.crossReference", "Cross-&reference…");
-            row(ui, "references.toc", "Table of C&ontents");
-            row(ui, "references.citation", "C&itation…");
-            row(ui, "references.bibliography", "Bibli&ography");
-            sep(ui);
-            row(ui, "insert.picture", "&Picture…");
-            row(ui, "insert.equation", "&Equation");
-            row(ui, "insert.link", "Hyper&link…");
-            row(ui, "insert.bookmark", "Boo&kmark…");
-            sep(ui);
-            row(ui, "insert.textFromFile", "&File…");
-        }),
-        MenuTitle::new(tl!("F&ormat").to_string(), |ui| {
-            row(ui, "styles.pane", "&Style…");
-            row(ui, "styles.manage", "&Manage Styles…");
-            row(ui, "styles.updateToMatch", "&Update Style to Match");
-            sep(ui);
-            row(ui, "para.bodyText", "Body &Text");
-            Menu::submenu_row(ui, tl!("&Heading").to_string(), |ui, _| {
-                row(ui, "para.heading1", "Heading &1");
-                row(ui, "para.heading2", "Heading &2");
-                row(ui, "para.heading3", "Heading &3");
-                row(ui, "para.heading4", "Heading &4");
-            });
-            row(ui, "para.quote", "&Quote");
-            row(ui, "para.codeBlock", "Code Bloc&k");
-            row(ui, "format.code", "Inline C&ode");
-            sep(ui);
-            row(ui, "para.bullets", "&Bullets");
-            row(ui, "para.numbering", "&Numbering");
-            row(ui, "layout.columns", "&Columns…");
-            sep(ui);
-            row(ui, "format.clear", "C&lear Direct Formatting");
-            row(ui, "design.manuscript", "Manuscript &Defaults");
-            // Direct formatting has no place under semantic editing: its dialogs go with it.
-            if !m.semantic {
-                sep(ui);
-                row(ui, "format.fontDialog", "&Font…");
-                row(ui, "para.dialog", "&Paragraph…");
-            }
-        }),
-        MenuTitle::new(tl!("&Tools").to_string(), |ui| {
-            row(ui, "review.spelling", "&Spelling and Grammar…");
-            row(ui, "review.language", "&Language…");
-            row(ui, "review.wordCount", "&Word Count…");
-            row(ui, "review.thesaurus", "&Thesaurus…");
-            row(ui, "layout.hyphenation", "&Hyphenation…");
-            sep(ui);
-            check(ui, "review.trackChanges", json!({}), "Track &Changes", m.track);
-            row(ui, "review.newComment", "New Co&mment");
-            sep(ui);
-            check(ui, "tools.semanticEditing", json!({}), "Se&mantic Editing", m.semantic);
-            row(ui, "tools.autocorrect", "&AutoCorrect…");
-            row_with(ui, "ui.classicInterface", json!({"value": false}), "&Ribbon Interface");
-            sep(ui);
-            row(ui, "file.options", "&Options…");
-        }),
-        MenuTitle::new(tl!("T&able").to_string(), |ui| {
-            row(ui, "insert.table", "&Insert Table…");
-            Menu::submenu_row(ui, tl!("Insert &Rows and Columns").to_string(), |ui, _| {
-                row(ui, "table.insertRowAbove", "Rows &Above");
-                row(ui, "table.insertRowBelow", "Rows &Below");
-                row(ui, "table.insertColumnLeft", "Columns to the &Left");
-                row(ui, "table.insertColumnRight", "Columns to the &Right");
-            });
-            Menu::submenu_row(ui, tl!("&Delete").to_string(), |ui, _| {
-                row(ui, "table.deleteRow", "&Rows");
-                row(ui, "table.deleteColumn", "&Columns");
-                row(ui, "table.deleteTable", "&Table");
-            });
-            sep(ui);
-            row(ui, "table.merge", "&Merge Cells");
-            row(ui, "table.split", "S&plit Cells…");
-            row(ui, "table.selectTable", "Select &Table");
-            sep(ui);
-            row(ui, "table.repeatHeader", "&Heading Rows Repeat");
-            row(ui, "table.fromText", "Con&vert Text to Table…");
-            row(ui, "table.toText", "Convert Table to Te&xt…");
-            row(ui, "table.sort", "&Sort…");
-            row(ui, "table.formula", "F&ormula…");
-        }),
-        MenuTitle::new(tl!("&Window").to_string(), |ui| {
-            row(ui, "view.newWindow", "&New Window");
-            row(ui, "view.arrangeAll", "&Arrange All");
-            row(ui, "view.split", "&Split");
-            row(ui, "view.switchWindows", "S&witch Windows");
-        }),
-        MenuTitle::new(tl!("&Help").to_string(), |ui| {
-            row(ui, "tools.search", "&Search Commands…");
-            row_with(ui, "ui.dialog", json!({"name": "about"}), "&About");
-        }),
+    let mac = cfg!(target_os = "macos");
+    let sep = || Node::Separator;
+    let mut file = vec![
+        item("file.new", "New"),
+        item("file.open", "Open…"),
+        item("file.closeDocument", "Close"),
+        sep(),
+        item("file.save", "Save"),
+        item("file.saveAs", "Save As…"),
+        item("file.exportPdf", "Export as PDF…"),
+        sep(),
+        item("layout.pageSetup", "Page Setup…"),
+        item("file.print", "Print…"),
+        sep(),
+        item("file.properties", "Properties"),
     ];
-    MenuBar::new(tl!("Menu bar").to_string(), titles).show(ui);
+    if !mac {
+        file.extend([sep(), item("file.close", "Exit")]);
+    }
+    let mut format = vec![
+        item("styles.pane", "Style…"),
+        item("styles.manage", "Manage Styles…"),
+        item("styles.updateToMatch", "Update Style to Match"),
+        sep(),
+        item("para.bodyText", "Body Text"),
+        submenu(
+            "Heading",
+            vec![
+                item("para.heading1", "Heading 1"),
+                item("para.heading2", "Heading 2"),
+                item("para.heading3", "Heading 3"),
+                item("para.heading4", "Heading 4"),
+            ],
+        ),
+        item("para.quote", "Quote"),
+        item("para.codeBlock", "Code Block"),
+        item("format.code", "Inline Code"),
+        sep(),
+        item("para.bullets", "Bullets"),
+        item("para.numbering", "Numbering"),
+        item("layout.columns", "Columns…"),
+        sep(),
+        item("format.clear", "Clear Direct Formatting"),
+        item("design.manuscript", "Manuscript Defaults"),
+    ];
+    // Direct formatting has no place under semantic editing: its dialogs go with it.
+    if !m.semantic {
+        format.extend([sep(), item("format.fontDialog", "Font…"), item("para.dialog", "Paragraph…")]);
+    }
+    let mut help = vec![item("tools.search", "Search Commands…")];
+    if !mac {
+        help.push(item_with("ui.dialog", json!({"name": "about"}), "About"));
+    }
+    MenuBar::new(vec![
+        menu("File", MenuRole::File, file),
+        menu(
+            "Edit",
+            MenuRole::Edit,
+            vec![
+                item("edit.undo", "Undo"),
+                item("edit.redo", "Redo"),
+                sep(),
+                item("edit.cut", "Cut"),
+                item("edit.copy", "Copy"),
+                item("edit.paste", "Paste"),
+                item("edit.pasteText", "Paste Text Only"),
+                sep(),
+                item("select.all", "Select All"),
+                sep(),
+                item("edit.find", "Find…"),
+                item("edit.replace", "Replace…"),
+                item("edit.goto", "Go To…"),
+            ],
+        ),
+        menu(
+            "View",
+            MenuRole::View,
+            vec![
+                checked("view.draft", "Normal", m.mode == ViewMode::Draft),
+                checked("view.printLayout", "Page Layout", m.mode == ViewMode::Print),
+                checked("view.outline", "Outline", m.mode == ViewMode::Outline),
+                sep(),
+                checked("view.ruler", "Ruler", m.ruler),
+                checked("view.navigationPane", "Document Map", m.nav),
+                checked("view.stylesPane", "Styles Pane", m.styles_pane),
+                checked("view.marks", "Show ¶", m.marks),
+                sep(),
+                item("insert.editHeader", "Header and Footer"),
+                item("references.notes", "Footnotes"),
+                sep(),
+                item("view.fullScreenView", "Full Screen"),
+                item("view.zoomIn", "Zoom In"),
+                item("view.zoomOut", "Zoom Out"),
+                item("view.pageWidth", "Page Width"),
+            ],
+        ),
+        menu(
+            "Insert",
+            MenuRole::Other,
+            vec![
+                item("insert.pageBreak", "Break"),
+                item_with("insert.pageNumber", json!({"position": "bottom", "align": "center"}), "Page Numbers"),
+                item("insert.dateTime", "Date and Time…"),
+                item("insert.symbol", "Symbol…"),
+                sep(),
+                item("references.footnote", "Footnote"),
+                item("references.caption", "Caption…"),
+                item("insert.crossReference", "Cross-reference…"),
+                item("references.toc", "Table of Contents"),
+                item("references.citation", "Citation…"),
+                item("references.bibliography", "Bibliography"),
+                sep(),
+                item("insert.picture", "Picture…"),
+                item("insert.equation", "Equation"),
+                item("insert.link", "Hyperlink…"),
+                item("insert.bookmark", "Bookmark…"),
+                sep(),
+                item("insert.textFromFile", "File…"),
+            ],
+        ),
+        menu("Format", MenuRole::Other, format),
+        menu(
+            "Tools",
+            MenuRole::Other,
+            vec![
+                item("review.spelling", "Spelling and Grammar…"),
+                item("review.language", "Language…"),
+                item("review.wordCount", "Word Count…"),
+                item("review.thesaurus", "Thesaurus…"),
+                item("layout.hyphenation", "Hyphenation…"),
+                sep(),
+                checked("review.trackChanges", "Track Changes", m.track),
+                item("review.newComment", "New Comment"),
+                sep(),
+                checked("tools.semanticEditing", "Semantic Editing", m.semantic),
+                item("tools.autocorrect", "AutoCorrect…"),
+                item_with("ui.classicInterface", json!({"value": false}), "Ribbon Interface"),
+                sep(),
+                item("file.options", "Options…"),
+            ],
+        ),
+        menu(
+            "Table",
+            MenuRole::Other,
+            vec![
+                item("insert.table", "Insert Table…"),
+                submenu(
+                    "Insert Rows and Columns",
+                    vec![
+                        item("table.insertRowAbove", "Rows Above"),
+                        item("table.insertRowBelow", "Rows Below"),
+                        item("table.insertColumnLeft", "Columns to the Left"),
+                        item("table.insertColumnRight", "Columns to the Right"),
+                    ],
+                ),
+                submenu("Delete", vec![item("table.deleteRow", "Rows"), item("table.deleteColumn", "Columns"), item("table.deleteTable", "Table")]),
+                sep(),
+                item("table.merge", "Merge Cells"),
+                item("table.split", "Split Cells…"),
+                item("table.selectTable", "Select Table"),
+                sep(),
+                item("table.repeatHeader", "Heading Rows Repeat"),
+                item("table.fromText", "Convert Text to Table…"),
+                item("table.toText", "Convert Table to Text…"),
+                item("table.sort", "Sort…"),
+                item("table.formula", "Formula…"),
+            ],
+        ),
+        menu(
+            "Window",
+            MenuRole::Window,
+            vec![
+                item("view.newWindow", "New Window"),
+                item("view.arrangeAll", "Arrange All"),
+                item("view.split", "Split"),
+                item("view.switchWindows", "Switch Windows"),
+            ],
+        ),
+        menu("Help", MenuRole::Help, help),
+    ])
+}
+
+/// The menu bar in the window. On the Mac the menus are in the system's menu bar instead
+/// ([`menu_model`]), and this draws nothing.
+pub(crate) fn menu_bar(ui: &mut Ui, app: &mut WordApp) {
+    let bar = Tracked::new(menu_model(app));
+    MenuBarUi::new(&bar).show(ui);
 }
 
 /// A toolbar button bound to command `id`, its icon alone, named and tipped `tip`.
 fn button(ui: &mut Ui, icon: &'static str, tip: &str, command: CommandRef) {
-    IconButton::command(crate::icons::spec(icon), command).label(tl!(tip).to_string()).tooltip(tl!(tip).to_string()).show(ui);
+    IconButton::command(crate::icons::spec(icon), command).label(tl!(tip).to_string()).tooltip(tl!(tip).to_string()).size(ControlSize::Md).show(ui);
 }
 
 /// A toolbar button that stays down while its state holds.
 fn toggle(ui: &mut Ui, icon: &'static str, tip: &str, command: CommandRef, on: bool) {
-    ToggleButton::command(command).icon(crate::icons::spec(icon)).icon_only().selected(on).tooltip(tl!(tip).to_string()).show(ui);
+    ToggleButton::command(command)
+        .icon(crate::icons::spec(icon))
+        .icon_only()
+        .selected(on)
+        .tooltip(tl!(tip).to_string())
+        .size(ControlSize::Md)
+        .show(ui);
 }
 
 fn bar_gap(ui: &mut Ui) {
@@ -295,7 +341,8 @@ fn formatting(ui: &mut Ui, app: &mut WordApp) {
         entries.push(Entry::new(style.clone(), name));
     }
     Row::new().gap(Gap::None).show(ui, |ui, _| {
-        let picked = Select::new(tl!("Style").to_string(), Bind::given(style.clone()), &entries).id_salt("classicStyle").show(ui);
+        let picked =
+            Select::new(tl!("Style").to_string(), Bind::given(style.clone()), &entries).id_salt("classicStyle").size(ControlSize::Md).show(ui);
         if let Some(v) = picked.value()
             && *v != style
         {

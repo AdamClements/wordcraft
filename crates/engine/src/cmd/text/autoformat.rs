@@ -92,7 +92,7 @@ pub(super) fn insert(s: &mut Session, v: &Value) -> CmdResult {
     let f = s.sel.focus.clone();
     let typed = s.doc.para_at(&f).cloned().map(|p| (p, s.sel.clone()));
     // A list label ("a. ") becomes a list before AutoCorrect could capitalise it.
-    let listed = text == " " && s.prefs.autocorrect.enabled && list_autoformat(s)?;
+    let listed = text == " " && s.prefs.autocorrect.enabled && (markdown_block(s)? || list_autoformat(s)?);
     if !listed {
         crate::cmd::tools::autocorrect(s).inspect_err(|_| s.autocap = None)?;
     }
@@ -131,6 +131,36 @@ pub(super) fn insert(s: &mut Session, v: &Value) -> CmdResult {
     s.autocap.take_if(|c| c.depth == u64::MAX);
     s.set_ime_edit_outcome(outcome);
     sel_result(s)
+}
+
+/// Under semantic editing, Markdown's block marks typed at the start of a paragraph give it the
+/// style they mean: "# " to "#### " a heading, "> " a quote and "``` " a code block. ("* ", "- "
+/// and "1. " make lists as they always do.)
+fn markdown_block(s: &mut Session) -> Result<bool, CmdError> {
+    if !s.semantic {
+        return Ok(false);
+    }
+    let f = s.sel.focus.clone();
+    let Some(para) = s.doc.para_at(&f) else { return Ok(false) };
+    let Some(prefix) = para.text.get(..f.off) else { return Ok(false) };
+    let style = match prefix {
+        "# " => "Heading1",
+        "## " => "Heading2",
+        "### " => "Heading3",
+        "#### " => "Heading4",
+        "> " => "Quote",
+        "``` " => "SourceCode",
+        _ => return Ok(false),
+    };
+    crate::cmd::manuscript::ensure_style(&mut s.doc, style);
+    if s.doc.styles.get(style).is_none() {
+        return Ok(false);
+    }
+    let para = s.doc.para_mut(f.story, &f.path)?;
+    para.delete(0, f.off)?;
+    para.props.style = Some(style.into());
+    s.sel = Selection::caret(Pos { off: 0, ..f });
+    Ok(true)
 }
 
 /// "* " / "- " / "> " → bullets, "1. " / "a) " → numbering, typed at the start of a paragraph

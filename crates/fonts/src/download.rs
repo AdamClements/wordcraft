@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(downloads().len(), entries);
         assert!(entries >= 3);
         for d in downloads() {
-            let hosts = ["https://www.microsoft.com/", "https://learn.microsoft.com/", "https://github.com/microsoft/"];
+            let hosts = ["https://www.microsoft.com/", "https://learn.microsoft.com/", "https://github.com/microsoft/", "https://www.gust.org.pl/"];
             assert!(hosts.iter().any(|h| d.url.starts_with(h)), "{}", d.url);
         }
     }

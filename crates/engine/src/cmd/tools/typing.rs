@@ -269,6 +269,9 @@ fn case_fix(caps: &AutoCorrectPrefs, word: &str, turkic: bool) -> Option<(usize,
 /// italic, for plain and complex-script text. Returns the closing mark's formatting, which is
 /// the formatting outside the span, when anything changed.
 pub fn emphasis_autoformat(s: &mut Session, on_enter: bool) -> Result<Option<wordcraft_doc::props::CharProps>, CmdError> {
+    if s.semantic {
+        return markdown_autoformat(s, on_enter);
+    }
     let Some((open, close, bold)) = emphasis_at_caret(s, on_enter) else { return Ok(None) };
     let f = s.sel.focus.clone();
     let para = s.doc.para_mut(f.story, &f.path)?;
@@ -290,7 +293,77 @@ pub fn emphasis_autoformat(s: &mut Session, on_enter: bool) -> Result<Option<wor
 
 /// Would [`emphasis_autoformat`] change the word ending at the caret?
 pub fn has_emphasis(s: &Session, on_enter: bool) -> bool {
-    emphasis_at_caret(s, on_enter).is_some()
+    if s.semantic { markdown_at_caret(s, on_enter).is_some() } else { emphasis_at_caret(s, on_enter).is_some() }
+}
+
+/// Under semantic editing, Markdown's inline marks give the text between them a character style:
+/// `*emphasis*` and `_emphasis_` Emphasis, `**strong**` Strong, and `` `code` `` Verbatim Char.
+/// The marks go; the text keeps everything else. Returns the formatting after the span.
+fn markdown_autoformat(s: &mut Session, on_enter: bool) -> Result<Option<wordcraft_doc::props::CharProps>, CmdError> {
+    let Some((open, mark, close, style)) = markdown_at_caret(s, on_enter) else { return Ok(None) };
+    crate::cmd::manuscript::ensure_style(&mut s.doc, style);
+    if s.doc.styles.get(style).is_none() {
+        return Ok(None);
+    }
+    let f = s.sel.focus.clone();
+    let para = s.doc.para_mut(f.story, &f.path)?;
+    let outside = para.props_of_char(close).clone();
+    para.delete(close, close + mark)?;
+    para.delete(open, open + mark)?;
+    para.format(open, close - mark, &|c| c.style = Some(style.into()))?;
+    s.sel = Selection::caret(Pos { off: f.off.saturating_sub(2 * mark), ..f });
+    Ok(Some(outside))
+}
+
+/// The Markdown span ending at the caret (see [`markdown_span`]) under semantic editing with
+/// AutoCorrect on. Not with Track Changes on: taking the marks out would go untracked.
+fn markdown_at_caret(s: &Session, on_enter: bool) -> Option<(usize, usize, usize, &'static str)> {
+    if !(s.semantic && s.prefs.autocorrect.enabled) || s.doc.settings.track_changes {
+        return None;
+    }
+    let f = &s.sel.focus;
+    let before = s.doc.para_at(f)?.text.get(..f.off)?;
+    let trigger = match before.chars().next_back() {
+        _ if on_enter => 0,
+        Some(c) if c == ' ' || ",.;:!?".contains(c) => c.len_utf8(),
+        _ => return None,
+    };
+    before.get(..before.len() - trigger).and_then(markdown_span)
+}
+
+/// The Markdown span `text` ends with: (opening mark's offset, mark length, closing mark's
+/// offset, character style). The opening mark starts a word and the text between the marks
+/// neither starts nor ends with white space; emphasis needs a letter or digit inside, code
+/// anything at all.
+fn markdown_span(text: &str) -> Option<(usize, usize, usize, &'static str)> {
+    let (mark, style) = if text.ends_with("**") {
+        ("**", "Strong")
+    } else if text.ends_with('`') {
+        ("`", "VerbatimChar")
+    } else if text.ends_with('*') {
+        ("*", "Emphasis")
+    } else if text.ends_with('_') {
+        ("_", "Emphasis")
+    } else {
+        return None;
+    };
+    let close = text.len() - mark.len();
+    let open = text.get(..close)?.rfind(mark)?;
+    // `**a*` is no span of either kind; `*a**` closes nothing either.
+    if mark == "*" && (text.get(..open)?.ends_with('*') || text.get(open + 1..close)?.contains('*')) {
+        return None;
+    }
+    let inner = text.get(open + mark.len()..close)?;
+    let edge_ok = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
+    if !edge_ok(inner.chars().next())
+        || !edge_ok(inner.chars().next_back())
+        || inner.contains(wordcraft_doc::para::OBJ)
+        || (style != "VerbatimChar" && !inner.chars().any(char::is_alphanumeric))
+    {
+        return None;
+    }
+    let starts_word = text.get(..open)?.chars().next_back().is_none_or(|c| c.is_whitespace() || "([{\"'“‘".contains(c));
+    starts_word.then_some((open, mark.len(), close, style))
 }
 
 /// The `*bold*` or `_italic_` span ending at the caret (see [`emphasis_span`]) when the option is

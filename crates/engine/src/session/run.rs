@@ -81,7 +81,11 @@ impl Session {
         // locked content control) leaves it as it was.
         let document_before = self.document_id;
         let waiting_before = (self.pending.clone(), self.pending_at.clone());
-        let result = self.run_command(id, params);
+        let substitute = if self.semantic { crate::cmd::protect::semantic_substitute(id) } else { None };
+        let result = match &substitute {
+            Some((id, params)) => self.run_command(id, params),
+            None => self.run_command(id, params),
+        };
         if result.is_ok() {
             self.settle_carried(carried_before);
         } else if self.document_id == document_before {
@@ -116,6 +120,12 @@ impl Session {
             || (equation_join && matches!(id, "equation.type" | "equation.backspace"))
             || (id == "text.insert" && ime_text_join.as_ref().is_some_and(|sel| sel == &self.sel));
         if let Some(why) = (spec.enabled)(self) {
+            return Err(CmdError::Disabled(format!("{id}: {why}")));
+        }
+        if self.semantic
+            && spec.mutates
+            && let Some(why) = crate::cmd::protect::semantic_refusal(self, id, params)
+        {
             return Err(CmdError::Disabled(format!("{id}: {why}")));
         }
         // Restrict Editing: refused outright, or allowed as long as it only edits the exceptions.

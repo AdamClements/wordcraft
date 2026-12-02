@@ -295,6 +295,9 @@ pub fn system_font_dirs() -> Vec<std::path::PathBuf> {
         }
     } else {
         dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts"].map(Into::into));
+        // The OpenType faces TeX packages install outside the font folders (Debian's
+        // fonts-lmodern, TeX Live's Latin Modern): the faces of the manuscript defaults.
+        dirs.extend(["/usr/share/texmf/fonts/opentype/public", "/usr/share/texlive/texmf-dist/fonts/opentype/public/lm"].map(Into::into));
         if let Some(h) = &home {
             dirs.push(h.join(".fonts"));
             dirs.push(h.join(".local/share/fonts"));

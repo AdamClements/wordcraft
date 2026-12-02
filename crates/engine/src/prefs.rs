@@ -65,6 +65,11 @@ pub struct Prefs {
     /// in Word). A damaged saved value reads as the defaults.
     #[serde(deserialize_with = "crate::cmd::tools::lenient_autocorrect")]
     pub autocorrect: crate::cmd::tools::AutoCorrectPrefs,
+    /// New blank documents start with the manuscript defaults (`design.manuscript`): one serif
+    /// face, justified and hyphenated text, numbered headings and a centred page number.
+    pub manuscript: bool,
+    /// Semantic editing is on at startup (`tools.semanticEditing`, which keeps this in step).
+    pub semantic_editing: bool,
 }
 
 impl Default for Prefs {
@@ -93,6 +98,8 @@ impl Default for Prefs {
             detect_language: true,
             default_language: None,
             autocorrect: Default::default(),
+            manuscript: false,
+            semantic_editing: false,
         }
     }
 }

@@ -6,6 +6,15 @@ use super::{DEFAULT_TAB, MAX_DICTIONARY, WordApp, recent_fonts_from, theme};
 use crate::prefs::{Prefs, Shortcuts};
 
 impl WordApp {
+    /// The classic edition: menus and toolbars instead of the ribbon, semantic editing, and new
+    /// documents on the manuscript defaults. Saved with the preferences like any other choice.
+    pub fn use_classic_edition(&mut self) {
+        self.ui.classic = true;
+        self.session.prefs.manuscript = true;
+        self.session.prefs.semantic_editing = true;
+        self.session.semantic = true;
+    }
+
     /// Preferences to save between runs: the UI state plus the current user name and editing
     /// preferences.
     pub fn prefs(&self) -> Prefs {
@@ -65,6 +74,8 @@ impl WordApp {
             }
         }
         self.session.prefs = std::mem::take(&mut self.ui.editing);
+        // Semantic editing follows the saved preference (`tools.semanticEditing` keeps it in step).
+        self.session.semantic = self.session.prefs.semantic_editing;
         // Check spelling as you type follows the saved preference (#1792).
         self.session.view.proofing = self.session.prefs.check_spelling;
         self.session.view.read_page_color = self.session.prefs.read_page_color;

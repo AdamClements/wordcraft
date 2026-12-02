@@ -203,8 +203,22 @@ impl Session {
 
     /// A new blank document (the Normal template) on the region's paper: Letter in the US and
     /// other Letter regions, A4 elsewhere (#838). Margins stay 2.54 cm (1") all round.
+    /// With the manuscript preference, the manuscript defaults instead (`design.manuscript`).
     pub fn blank_document(&self) -> Document {
-        blank_document(&self.region())
+        let doc = blank_document(&self.region());
+        if !self.prefs.manuscript {
+            return doc;
+        }
+        // The defaults' page number goes through the header and footer commands, which work on a
+        // session: dress the new document in one of its own.
+        let mut dressing = Session::new(doc.clone());
+        match dressing.run("design.manuscript", &serde_json::json!({})) {
+            Ok(_) => dressing.doc,
+            Err(e) => {
+                log::warn!("manuscript defaults: {e}");
+                doc
+            }
+        }
     }
 
     /// The paragraph path the caret is in.

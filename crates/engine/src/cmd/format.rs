@@ -187,7 +187,7 @@ pub fn specs() -> Vec<CommandSpec> {
             apply(s, &|c| c.emphasis = Some(mark))
         })
         .params(r#"{"mark"?: "none" | "dot" | "comma" | "circle" | "underDot"}"#),
-        CommandSpec::new("format.charStyle", "Apply Character Style", "Home › Styles", char_style).params(r#"{"style": string}"#),
+        CommandSpec::new("format.charStyle", "Apply Character Style", "Home › Styles", char_style).params(r#"{"style": string, "toggle"?: bool (text that all has the style loses it)}"#),
         CommandSpec::new("format.set", "Set Character Formatting", "Home › Font › Font", set).params(r#"{"props": CharProps}"#),
         CommandSpec::new("format.fontDialog", "Font Dialog", "Home › Font", |s, _| {
             s.push_ui_request(json!({"open": "font"}));
@@ -901,10 +901,41 @@ fn reset_char(s: &mut Session, _: &Value) -> CmdResult {
     sel_result(s)
 }
 
-fn char_style(s: &mut Session, v: &Value) -> CmdResult {
+pub(crate) fn char_style(s: &mut Session, v: &Value) -> CmdResult {
     let st = p::req_str(v, "style")?;
+    // A document without one of the built-in styles (a file that never used it) takes the
+    // built-in definition, as Word adds a built-in style on first use.
+    if s.doc.styles.find(st).is_none()
+        && let Some(builtin) = wordcraft_doc::StyleSheet::builtin().find(st).cloned()
+    {
+        Arc::make_mut(&mut s.doc.styles).styles.push(builtin);
+    }
     let id = s.doc.styles.find(st).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no style `{st}`")))?;
-    apply(s, &|c| c.style = Some(id.clone()))
+    // `toggle`: text that all has the style already loses it.
+    let off = p::bool(v, "toggle") == Some(true) && selected_char_styles(s).iter().all(|c| c.as_deref() == Some(id.as_str()));
+    apply(s, &|c| c.style = if off { None } else { Some(id.clone()) })
+}
+
+/// The character style of each run [`apply`] would format (the typing formatting at a caret with
+/// nothing to format).
+fn selected_char_styles(s: &Session) -> Vec<Option<String>> {
+    let Some((a, b)) = selected_text_box(s).or_else(|| target(s)) else {
+        return vec![s.typing_props().style];
+    };
+    let mut out = Vec::new();
+    for path in s.doc.paths_between(&a, &b) {
+        let Some(p) = s.doc.para(a.story, &path) else { continue };
+        let from = if path == a.path { a.off } else { 0 };
+        let to = if path == b.path { b.off } else { p.len() };
+        out.extend(p.run_ranges().filter(|(r, _)| r.end > from && r.start < to).map(|(_, c)| c.style.clone()));
+        if out.len() > 10_000 {
+            break;
+        }
+    }
+    if out.is_empty() {
+        out.push(s.typing_props().style);
+    }
+    out
 }
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {

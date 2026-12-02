@@ -82,6 +82,8 @@ impl WordApp {
         let dropped = self.ribbon_dropped;
         let key = self.windows.window_key();
         let ribbon_out = std::cell::RefCell::new(None);
+        // The classic window puts a menu bar and toolbars where the ribbon goes (`ui.classicInterface`).
+        let classic = self.ui.classic && !self.session.view.read_mode;
         let shell = AppShell::new(key)
             .mode_set(ScreenModeSet::Document)
             .screen_mode(Bind::given(mode))
@@ -90,11 +92,29 @@ impl WordApp {
             .page(self.ui.backstage, crate::backstage::scope(), |_| None, crate::backstage::show)
             .title_bar(|_| None, chrome::title_bar::show)
             .top(Slot::new("screenBar").screen_bar(), |_| None, chrome::screen_bar::show)
+            .top(
+                Slot::new("menuBar").size(SlotSize::Content).visible(classic),
+                |_| None,
+                |ui, _cx, app: &mut WordApp| {
+                    if !stale(app) {
+                        crate::classic::menu_bar(ui, app);
+                    }
+                },
+            )
+            .top(
+                Slot::new("toolbars").size(SlotSize::Content).visible(classic),
+                |_| None,
+                |ui, _cx, app: &mut WordApp| {
+                    if !stale(app) {
+                        crate::classic::toolbars(ui, app);
+                    }
+                },
+            )
             // The ribbon is a tab strip over a group row: its slots are as tall as it is and stack it. A slot of the
             // default size is one options bar high and lays its content in one line, which put the groups beside the
             // tabs and collapsed every one of them.
             .top(
-                Slot::new("ribbonDrop").drops().size(SlotSize::Content),
+                Slot::new("ribbonDrop").drops().size(SlotSize::Content).visible(!classic),
                 |_| None,
                 |ui, _cx, app: &mut WordApp| {
                     if !stale(app) {
@@ -103,7 +123,7 @@ impl WordApp {
                 },
             )
             .top(
-                Slot::new("ribbon").size(SlotSize::Content),
+                Slot::new("ribbon").size(SlotSize::Content).visible(!classic),
                 |_| None,
                 |ui, _cx, app: &mut WordApp| {
                     if !stale(app) {

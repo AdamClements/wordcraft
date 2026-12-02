@@ -102,6 +102,8 @@ impl Session {
             hf_return: _,
             // Which navigated style change Accept/Reject acts on: it checks the selection itself.
             review_style: _,
+            // A mode of the editor, not part of the document.
+            semantic: _,
             history,
             undo_evicted,
             redo,
@@ -270,10 +272,21 @@ impl Session {
     }
 
     /// Why command `id` can't run now, for greying it out: its own `enabled` check, then what
-    /// Restrict Editing refuses outright. `None` when it can run (or doesn't exist).
+    /// Restrict Editing refuses outright, and direct formatting under semantic editing (Bold and
+    /// Italic stay enabled: they apply character styles there). `None` when it can run (or
+    /// doesn't exist).
     pub fn why_disabled(&self, id: &str) -> Option<&'static str> {
         let spec = self.registry.get(id)?;
+        let semantic = || {
+            let substituted = crate::cmd::protect::semantic_substitute(id).is_some();
+            if self.semantic && spec.mutates && !substituted {
+                crate::cmd::protect::semantic_refusal(self, id, &serde_json::Value::Null)
+            } else {
+                None
+            }
+        };
         (spec.enabled)(self)
+            .or_else(semantic)
             .or_else(|| crate::cmd::md_source::refusal(self, id, spec.mutates))
             .or_else(|| if spec.mutates { crate::cmd::protect::greyed_out(self, id, || self.protect_facts()) } else { None })
     }

@@ -36,6 +36,9 @@ pub struct Prefs {
     #[serde(skip)]
     pub print: print_page::PrintSettings,
     pub ribbon_collapsed: bool,
+    /// The classic window (`ui.classicInterface`): a menu bar and two toolbars instead of the
+    /// ribbon, with the style list in front. Kept between runs.
+    pub classic: bool,
     /// The Quick Access Toolbar shows in the title bar (#1945). Its menu's Hide Quick Access
     /// Toolbar takes it away; Show Quick Access Toolbar (the ribbon's right-click menu, Customize
     /// Ribbon › Quick Access Toolbar) brings it back. Kept between runs.
@@ -178,6 +181,7 @@ impl Default for Prefs {
             backstage_page: "home".into(),
             print: print_page::PrintSettings::default(),
             ribbon_collapsed: false,
+            classic: false,
             quick_access_toolbar: true,
             recent: Vec::new(),
             recent_symbols: Vec::new(),

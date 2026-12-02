@@ -379,44 +379,119 @@ fn check_formatting(s: &Session, id: &str, params: &Value) -> Result<(), CmdErro
         "para.heading1" => Some("Heading1"),
         "para.heading2" => Some("Heading2"),
         "para.heading3" => Some("Heading3"),
+        "para.heading4" => Some("Heading4"),
+        "para.bodyText" => Some("Normal"),
+        "para.quote" => Some("Quote"),
+        "para.codeBlock" => Some("SourceCode"),
+        "format.code" => Some("VerbatimChar"),
         _ => None,
     };
     if let Some(name) = style {
         let locked = s.doc.styles.styles.iter().any(|st| st.locked && (st.id == name || st.name.eq_ignore_ascii_case(name)));
         return if locked { Err(CmdError::Disabled(format!("{id}: the style {name:?} is locked in this document"))) } else { Ok(()) };
     }
-    let direct = (id.starts_with("format.") && !matches!(id, "format.changeCase" | "format.state" | "format.fontDialog"))
-        || (id.starts_with("para.") && !matches!(id, "para.sort" | "para.dialog"))
-        || id.starts_with("styles.create")
-        || id.starts_with("styles.modify")
-        || id.starts_with("styles.update")
-        || id.starts_with("styles.delete")
-        // Direct formatting outside the prefixes: Paste Formatting, and table and cell formatting.
-        || matches!(
-            id,
-            "edit.pasteFormat"
-                | "layout.fitOnePage"
-                | "table.shading"
-                | "table.borders"
-                | "table.borderPainter"
-                | "table.cellAlign"
-                | "table.cellMargins"
-                | "table.textDirection"
-                | "table.properties"
-                | "table.rowHeight"
-                | "table.newStyle"
-                | "table.modifyStyle"
-                | "table.deleteStyle"
-                | "tools.updateStyles"
-                // Copies style definitions in from another file, locked flags included (#3692).
-                | "styles.copyFrom"
-        )
-        // Attach Template updates the styles from it when asked (`linkStyles` is only a setting).
-        || (id == "tools.attachTemplate" && p::bool(params, "update") == Some(true));
+    let direct = is_direct_formatting(id, params);
     if direct {
         return Err(CmdError::Disabled(format!("{id}: formatting is limited to the document's styles")));
     }
     Ok(())
+}
+
+/// Whether command `id` formats directly: sets character, paragraph, table or cell formatting
+/// itself, or changes, makes or brings in style definitions. What formatting restrictions refuse
+/// ([`check_formatting`]); semantic editing allows the style definitions ([`semantic_refusal`]).
+pub(crate) fn is_direct_formatting(id: &str, params: &Value) -> bool {
+    (id.starts_with("format.") && !matches!(id, "format.changeCase" | "format.state" | "format.fontDialog"))
+    || (id.starts_with("para.") && !matches!(id, "para.sort" | "para.dialog"))
+    || id.starts_with("styles.create")
+    || id.starts_with("styles.modify")
+    || id.starts_with("styles.update")
+    || id.starts_with("styles.delete")
+    // Direct formatting outside the prefixes: Paste Formatting, and table and cell formatting.
+    || matches!(
+        id,
+        "edit.pasteFormat"
+            | "layout.fitOnePage"
+            | "table.shading"
+            | "table.borders"
+            | "table.borderPainter"
+            | "table.cellAlign"
+            | "table.cellMargins"
+            | "table.textDirection"
+            | "table.properties"
+            | "table.rowHeight"
+            | "table.newStyle"
+            | "table.modifyStyle"
+            | "table.deleteStyle"
+            | "tools.updateStyles"
+            // Copies style definitions in from another file, locked flags included (#3692).
+            | "styles.copyFrom"
+    )
+    // Attach Template updates the styles from it when asked (`linkStyles` is only a setting).
+    || (id == "tools.attachTemplate" && p::bool(params, "update") == Some(true))
+}
+
+/// Why semantic editing ([`Session::semantic`]) refuses command `id`, or `None` when it may run.
+/// Text takes its look from styles only, so direct formatting is refused. Unlike formatting
+/// restrictions, editing the style definitions themselves is the point and stays allowed, and so
+/// does what is structure rather than look: lists, list levels and outline levels, taking direct
+/// formatting away, and the paragraph tools that change text, not formatting.
+pub(crate) fn semantic_refusal(s: &Session, id: &str, params: &Value) -> Option<&'static str> {
+    let style_definitions = id.starts_with("styles.")
+        || matches!(id, "table.newStyle" | "table.modifyStyle" | "table.deleteStyle" | "tools.updateStyles" | "tools.attachTemplate");
+    let structure = matches!(
+        id,
+        "para.style"
+            | "para.normal"
+            | "para.heading1"
+            | "para.heading2"
+            | "para.heading3"
+            | "para.bullets"
+            | "para.numbering"
+            | "para.multilevel"
+            | "para.promote"
+            | "para.demote"
+            | "para.moveUp"
+            | "para.moveDown"
+            | "para.sort"
+            | "para.dialog"
+            | "para.reset"
+            | "para.convertBreaks"
+            | "para.blankBetween"
+            | "para.separateParagraphs"
+            | "para.removeBlank"
+            | "para.trimLeadingSpaces"
+            | "para.removeExtraSpaces"
+            | "para.bodyText"
+            | "para.heading4"
+            | "para.quote"
+            | "para.codeBlock"
+            | "format.charStyle"
+            | "format.code"
+            | "format.clear"
+            | "format.resetChar"
+    );
+    // Increase and Decrease Indent change a list item's level; on other text they indent it.
+    let list_level = matches!(id, "para.indent" | "para.outdent") && s.doc.para_at(&s.sel.focus).is_some_and(|p| p.props.numbering.is_some());
+    if style_definitions || structure || list_level || !is_direct_formatting(id, params) {
+        None
+    } else {
+        Some("semantic editing is on: text takes its formatting from styles (Tools › Semantic Editing turns it off)")
+    }
+}
+
+/// Under semantic editing, the command that stands in for `id`: Bold and Italic apply the Strong
+/// and Emphasis character styles, and Paste keeps the pasted text's emphasis but takes the
+/// destination's styles, and Center's key marks inline code. `None` runs `id` itself.
+pub(crate) fn semantic_substitute(id: &str) -> Option<(&'static str, Value)> {
+    match id {
+        "format.bold" => Some(("format.charStyle", json!({"style": "Strong", "toggle": true}))),
+        "format.italic" => Some(("format.charStyle", json!({"style": "Emphasis", "toggle": true}))),
+        "edit.paste" => Some(("edit.pasteMerge", json!({}))),
+        // Centring means nothing when styles decide the look: its key marks code instead.
+        "para.alignCenter" => Some(("format.code", json!({}))),
+        _ => None,
+    }
 }
 
 /// Which parts of a protected document stay editable: the `w:permStart` ranges `author` may

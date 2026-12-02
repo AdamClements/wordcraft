@@ -123,6 +123,22 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
     const KHMER: &[&str] = &["Noto Sans Khmer", "Noto Serif Khmer"];
     // Palatino Linotype / Book Antiqua: macOS ships the same design as "Palatino"; open
     // look-alikes with matching metrics (TeX Gyre Pagella, URW P052 / Palladio) on Linux.
+    // The manuscript defaults' face (Latin Modern Roman) and the other revivals of the same
+    // classic typesetting design, before the generic serifs.
+    const MODERN: &[&str] = &[
+        "Latin Modern Roman",
+        "LM Roman 10",
+        "CMU Serif",
+        "New Computer Modern",
+        "Computer Modern",
+        "Caladea",
+        "Times New Roman",
+        "Liberation Serif",
+        "Georgia",
+        "Noto Serif",
+        "DejaVu Serif",
+        "Source Serif 4",
+    ];
     const PALATINO: &[&str] = &[
         "Palatino Linotype",
         "Palatino",
@@ -160,6 +176,7 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
     }
     match f.as_str() {
         "palatino linotype" | "book antiqua" | "palatino" => (PALATINO, true),
+        "latin modern roman" | "lm roman 10" | "lmroman10" | "cmu serif" | "computer modern" | "new computer modern" => (MODERN, true),
         "arial" | "helvetica" | "arial nova" => (ARIAL, true),
         "arial unicode ms" => (ARIAL_UNICODE, true),
         "times new roman" | "times" => (TIMES, true),

@@ -615,6 +615,15 @@ impl WordApp {
                 json!({"pending": "contextMenu"})
             }
             "ui.paneDock" => return Some(panes::dock_command(self, p)),
+            "ui.classicInterface" => {
+                // Menus and toolbars instead of the ribbon: `value` true or false, or no value to toggle.
+                match p.get("value") {
+                    None => self.ui.classic = !self.ui.classic,
+                    Some(Value::Bool(on)) => self.ui.classic = *on,
+                    Some(_) => return Some(Err("`value` must be true or false".into())),
+                }
+                json!({"classic": self.ui.classic})
+            }
             "ui.collapseRibbon" => {
                 self.ui.ribbon_collapsed = !self.ui.ribbon_collapsed;
                 json!({"collapsed": self.ui.ribbon_collapsed})
@@ -1235,6 +1244,7 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.dialog"
             | "ui.closeDialog"
             | "ui.collapseRibbon"
+            | "ui.classicInterface"
             | "ui.quickAccessToolbar"
             | "ui.keytips"
             | "ui.dark"

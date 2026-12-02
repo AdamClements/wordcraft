@@ -112,6 +112,10 @@ pub struct Session {
     /// follows (`cmd::review`). It names its document and selection, so it is shared by the open
     /// documents and stops counting once either changes.
     pub(crate) review_style: Option<crate::cmd::review::StyleTarget>,
+    /// Semantic editing (`tools.semanticEditing`): direct formatting is refused, so text takes its
+    /// look only from styles; Bold and Italic apply the Strong and Emphasis character styles. A
+    /// mode of the editor, not of the document: every open document shares it.
+    pub semantic: bool,
     /// Undo and redo steps. Shared so `run` can snapshot both stacks cheaply (a pointer per
     /// step) and put them back exactly when a command fails.
     history: Vec<Arc<Undo>>,

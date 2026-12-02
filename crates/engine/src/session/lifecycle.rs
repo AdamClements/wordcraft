@@ -117,6 +117,7 @@ impl Session {
             new_header_parts,
             hf_return,
             review_style: None,
+            semantic: false,
             history,
             undo_evicted,
             redo,

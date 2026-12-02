@@ -270,10 +270,11 @@ const USAGE: &str = "\
 wordcraft — the WordCraft desktop app
 
 USAGE:
-  wordcraft [--sample] [--control PORT] [--control-token TOKEN | --control-token-file PATH] [FILE…]
+  wordcraft [--sample] [--classic] [--control PORT] [--control-token TOKEN | --control-token-file PATH] [FILE…]
 
 OPTIONS:
   --sample                     open the sample document
+  --classic                    menus and toolbars, semantic editing and manuscript defaults
   --control PORT               start the localhost control server on PORT, for agents and scripts
                                (or set WORDCRAFT_CONTROL_PORT); see docs/control-protocol.md
   --control-token TOKEN        the 64 hex digits clients authenticate with
@@ -502,6 +503,7 @@ fn main() -> eframe::Result {
     }
     let mut flags = ControlOptions::default();
     let mut sample = false;
+    let mut classic = false;
     let (args, other_files) = text_args(arguments);
     // The Launcher's own hand-off: `--` ends the options, so nothing after it is read as one and
     // the separator itself never becomes a document.
@@ -543,6 +545,7 @@ fn main() -> eframe::Result {
                 None => missing_value = Some("--control-token-file"),
             },
             "--sample" => sample = true,
+            "--classic" => classic = true,
             "--version" => {
                 // A nightly build reported its channel line before this parser ran.
                 println!("wordcraft {} ({})", env!("CARGO_PKG_VERSION"), build_sha());
@@ -780,7 +783,12 @@ fn main() -> eframe::Result {
             }
             // A region chosen in File › Options replaces the system's for the first blank
             // document too (#838).
-            if !sample && app.session.prefs.region.is_some() {
+            // `--classic`: the classic edition (menus and toolbars, semantic editing, manuscript
+            // defaults), kept as the preferences until Tools › Ribbon Interface turns it off.
+            if classic {
+                app.use_classic_edition();
+            }
+            if !sample && (app.session.prefs.region.is_some() || app.session.prefs.manuscript) {
                 let doc = app.session.blank_document();
                 app.replace_startup_document(doc);
             }

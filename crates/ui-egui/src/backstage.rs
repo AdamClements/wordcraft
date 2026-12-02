@@ -391,6 +391,24 @@ fn matching_templates(query: &str) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
+/// The starter documents of `category` whose name, category or id contains `query`
+/// (case-insensitive, English or translated); all of the category for an empty query.
+fn matching_starters(query: &str, category: &str) -> Vec<(&'static str, &'static str)> {
+    let q = query.trim().to_lowercase();
+    wordcraft_engine::starters::all()
+        .iter()
+        .filter(|st| st.category == category)
+        .filter(|st| {
+            q.is_empty()
+                || st.id.contains(&q)
+                || st.name.to_lowercase().contains(&q)
+                || st.category.to_lowercase().contains(&q)
+                || crate::i18n::tc("template", st.name).to_lowercase().contains(&q)
+        })
+        .map(|st| (st.name, st.id))
+        .collect()
+}
+
 /// The personal templates whose name, title or category contains `query` (case-insensitive);
 /// all of them for an empty query.
 fn matching_personal(query: &str, list: &[PersonalTemplate]) -> Vec<PersonalTemplate> {

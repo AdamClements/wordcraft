@@ -212,7 +212,8 @@ impl Session {
         // The defaults' page number goes through the header and footer commands, which work on a
         // session: dress the new document in one of its own.
         let mut dressing = Session::new(doc.clone());
-        match dressing.run("design.manuscript", &serde_json::json!({})) {
+        let house = self.prefs.house.as_deref().unwrap_or("article");
+        match dressing.run("design.house", &serde_json::json!({"name": house})) {
             Ok(_) => dressing.doc,
             Err(e) => {
                 log::warn!("manuscript defaults: {e}");

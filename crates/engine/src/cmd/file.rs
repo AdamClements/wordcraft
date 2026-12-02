@@ -87,7 +87,20 @@ fn rename(s: &mut Session, v: &Value) -> CmdResult {
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("file.rename", "Rename Document", "File › Info", rename).params(r#"{"name": string (document name; its extension is kept, so the name may be given with or without it)}"#).pure(),
-        CommandSpec::new("file.new", "New", "File", new).key("Mod+N").params(r#"{"template"?: "blank|sample|letter|resume|report"}"#).pure(),
+        CommandSpec::new("file.new", "New", "File", new)
+            .key("Mod+N")
+            .params(r#"{"template"?: "blank|sample|letter|resume|report" or a starter id from file.starters}"#)
+            .pure(),
+        CommandSpec::new("file.starters", "Starter Documents", "File", |_, _| {
+            Ok(json!(
+                crate::starters::all()
+                    .iter()
+                    .map(|st| json!({"id": st.id, "name": st.name, "category": st.category, "house": st.house}))
+                    .collect::<Vec<_>>()
+            ))
+        })
+        .params(r#"{} → [{"id", "name", "category", "house"}]: the starter documents file.new makes"#)
+        .pure(),
         CommandSpec::new("file.open", "Open", "File", open)
             .key("Mod+O / Mod+F12 / Mod+Alt+F2")
             .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file)}"#)
@@ -223,7 +236,10 @@ fn new(s: &mut Session, v: &Value) -> CmdResult {
         "letter" => crate::sample::letter(),
         "resume" => crate::sample::resume(),
         "report" => crate::sample::report(),
-        _ => normal_document(s),
+        id => match crate::starters::document(s, id) {
+            Some(doc) => doc,
+            None => normal_document(s),
+        },
     };
     s.add_document(doc);
     sel_result(s)

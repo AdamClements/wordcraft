@@ -68,6 +68,9 @@ pub struct Prefs {
     /// New blank documents start with the manuscript defaults (`design.manuscript`): one serif
     /// face, justified and hyphenated text, numbered headings and a centred page number.
     pub manuscript: bool,
+    /// The house style new blank documents take when `manuscript` is on (`design.house` with
+    /// `"default": true`); Article when unset.
+    pub house: Option<String>,
     /// Semantic editing is on at startup (`tools.semanticEditing`, which keeps this in step).
     pub semantic_editing: bool,
 }
@@ -99,6 +102,7 @@ impl Default for Prefs {
             default_language: None,
             autocorrect: Default::default(),
             manuscript: false,
+            house: None,
             semantic_editing: false,
         }
     }

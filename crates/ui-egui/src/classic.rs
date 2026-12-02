@@ -19,6 +19,8 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use crate::WordApp;
+use wordcraft_engine::cmd::manuscript::{self, HOUSES};
+use wordcraft_engine::starters;
 
 /// What the menus show checked, read before they are built.
 struct Marks {
@@ -75,8 +77,46 @@ pub fn menu_model(app: &WordApp) -> MenuBar {
     let m = Marks::of(app);
     let mac = cfg!(target_os = "macos");
     let sep = || Node::Separator;
+    // File › New from Template: the starter documents by group.
+    let starters = starters::CATEGORIES
+        .iter()
+        .map(|cat| {
+            let rows = starters::all()
+                .iter()
+                .filter(|st| st.category == *cat)
+                .map(|st| item_with("file.new", json!({"template": st.id}), st.name))
+                .collect();
+            submenu(cat, rows)
+        })
+        .collect();
+    // Format › House Style: each house for this document, then the default for new ones.
+    let current = manuscript::current(&app.session.doc).map(|h| h.id);
+    let mut houses: Vec<Node> = HOUSES
+        .iter()
+        .map(|h| {
+            Item::new(CommandRef::with_params("design.house", json!({"name": h.id})), tl!(h.name).to_string())
+                .english(h.name)
+                .radio(current == Some(h.id))
+                .into()
+        })
+        .collect();
+    let default = app.session.prefs.manuscript.then(|| app.session.prefs.house.as_deref().unwrap_or("article"));
+    houses.push(Node::Separator);
+    houses.push(submenu(
+        "Default for New Documents",
+        HOUSES
+            .iter()
+            .map(|h| {
+                Item::new(CommandRef::with_params("design.house", json!({"name": h.id, "default": true})), tl!(h.name).to_string())
+                    .english(h.name)
+                    .radio(default == Some(h.id))
+                    .into()
+            })
+            .collect(),
+    ));
     let mut file = vec![
         item("file.new", "New"),
+        submenu("New from Template", starters),
         item("file.open", "Open…"),
         item("file.closeDocument", "Close"),
         sep(),
@@ -116,7 +156,7 @@ pub fn menu_model(app: &WordApp) -> MenuBar {
         item("layout.columns", "Columns…"),
         sep(),
         item("format.clear", "Clear Direct Formatting"),
-        item("design.manuscript", "Manuscript Defaults"),
+        submenu("House Style", houses),
     ];
     // Direct formatting has no place under semantic editing: its dialogs go with it.
     if !m.semantic {
@@ -347,6 +387,19 @@ fn formatting(ui: &mut Ui, app: &mut WordApp) {
             && *v != style
         {
             let _ = app.run("para.style", json!({"style": v}));
+        }
+        // The house style: the whole document's look, chosen at once.
+        let houses: Vec<Entry<String>> = HOUSES.iter().map(|h| Entry::new(h.id.to_string(), tl!(h.name).to_string())).collect();
+        let current = manuscript::current(&app.session.doc).map(|h| h.id.to_string()).unwrap_or_default();
+        let picked = Select::new(tl!("House Style").to_string(), Bind::given(current.clone()), &houses)
+            .id_salt("classicHouse")
+            .size(ControlSize::Md)
+            .tooltip(tl!("House Style: the look of the whole document").to_string())
+            .show(ui);
+        if let Some(v) = picked.value()
+            && *v != current
+        {
+            let _ = app.run("design.house", json!({"name": v}));
         }
         bar_gap(ui);
         // Under semantic editing Bold and Italic apply Strong and Emphasis: named for what they mean.

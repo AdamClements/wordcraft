@@ -22,7 +22,10 @@ use egui::{Color32, Rect, Shape, Ui, vec2};
 use serde_json::json;
 
 use super::home::template_cards;
-use super::{PersonalListing, PersonalTemplate, activated, heading, label, matching_personal, matching_templates, open_personal, subheading, thumbs};
+use super::{
+    PersonalListing, PersonalTemplate, activated, heading, label, matching_personal, matching_starters, matching_templates, open_personal,
+    subheading, thumbs,
+};
 use crate::WordApp;
 
 /// The aspect of a template's page picture (portrait, as a letter page).
@@ -90,8 +93,10 @@ pub(super) fn show(ui: &mut Ui, app: &mut WordApp) {
             None => (None, Vec::new()),
         };
         let found = matching_templates(&query);
+        let starter_groups: Vec<(&str, Vec<(&str, &str)>)> =
+            wordcraft_engine::starters::CATEGORIES.iter().map(|cat| (*cat, matching_starters(&query, cat))).collect();
         let personal_found = matching_personal(&query, &personal);
-        if found.is_empty() && personal_found.is_empty() {
+        if found.is_empty() && personal_found.is_empty() && starter_groups.iter().all(|(_, l)| l.is_empty()) {
             let _ = Notice::new(Tone::Neutral, label("No templates match your search.")).show(ui);
             return;
         }
@@ -99,11 +104,20 @@ pub(super) fn show(ui: &mut Ui, app: &mut WordApp) {
         let region = app.session.region();
         let (wide, high) = thumbs::page_aspect(&region);
         let source = thumbs::TemplateThumbs { region };
-        if !found.is_empty() {
+        // The built-in templates, then the starter documents by group.
+        let mut groups = vec![("Templates", found)];
+        groups.extend(starter_groups.into_iter().filter(|(_, list)| !list.is_empty()));
+        for (title, found) in groups {
+            if found.is_empty() {
+                continue;
+            }
             let (store, source) = (&store, &source);
             let cards = template_cards(&found);
             let items = keyed(&cards, |t: &Template| t.id.clone()).with_text(|t| Cow::Borrowed(t.name.as_str()));
-            let out = grid(label("Templates"), wide, high).show_items(ui, &items, &mut |id, _| {
+            if title != "Templates" {
+                subheading(ui, title);
+            }
+            let out = grid(label(title), wide, high).show_items(ui, &items, &mut |id, _| {
                 let Some(card) = cards.iter().find(|c| &c.id == id) else { return Tile::new(Label::Empty) };
                 let thumb = ThumbKey::Template(card.id.clone());
                 Tile::new(Label::from(card.name.clone()))

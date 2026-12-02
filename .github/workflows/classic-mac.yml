@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   dmg:
-    runs-on: macos-15
+    # Apple-silicon runners are often out of capacity; an Intel runner cross-compiles the same build.
+    runs-on: macos-15-intel
     timeout-minutes: 120
     env:
       CARGO_TERM_COLOR: always

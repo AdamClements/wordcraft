@@ -1,0 +1,50 @@
+# Fork-only: build the classic edition as an ad-hoc-signed macOS DMG (Apple silicon).
+# Not for upstream: upstream's own release and nightly workflows build its packages.
+name: Classic edition (macOS DMG)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [classic-semantic]
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out craft-fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+      # Language data: spelling and pattern hyphenation (the manuscript defaults hyphenate).
+      - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Version and paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"].split("-")[0])')"
+          {
+            echo "WORDCRAFT_VERSION=$base-classic.$GITHUB_RUN_NUMBER"
+            echo "DIST=$RUNNER_TEMP/dist"
+            echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts"
+          } >>"$GITHUB_ENV"
+      - name: Build the DMG (ad-hoc signed)
+        run: bash packaging/macos/package.sh --arch aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wordcraft-classic-macos-aarch64
+          path: ${{ runner.temp }}/dist/*.dmg
+          if-no-files-found: error
